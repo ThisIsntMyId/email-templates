@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tiptap Email Builder</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.2.0",
+        "react-dom": "https://esm.sh/react-dom@18.2.0",
+        "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+        "@tiptap/react": "https://esm.sh/@tiptap/react@2.1.13?external=react,react-dom",
+        "@tiptap/core": "https://esm.sh/@tiptap/core@2.1.13",
+        "@tiptap/starter-kit": "https://esm.sh/@tiptap/starter-kit@2.1.13",
+        "@tiptap/extension-image": "https://esm.sh/@tiptap/extension-image@2.1.13",
+        "@tiptap/extension-link": "https://esm.sh/@tiptap/extension-link@2.1.13",
+        "@tiptap/extension-text-align": "https://esm.sh/@tiptap/extension-text-align@2.1.13",
+        "prosemirror-state": "https://esm.sh/prosemirror-state@1.4.3",
+        "prosemirror-view": "https://esm.sh/prosemirror-view@1.32.7",
+        "prosemirror-model": "https://esm.sh/prosemirror-model@1.19.4",
+        "prosemirror-schema-basic": "https://esm.sh/prosemirror-schema-basic@1.2.2",
+        "prosemirror-commands": "https://esm.sh/prosemirror-commands@1.5.2"
+      }
+    }
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+    <style>
+        /* Tiptap Editor Styles - Visuals for the Editor ONLY */
+        .ProseMirror {
+            outline: none;
+            min-height: 600px;
+            padding: 40px;
+            background: white;
+            max-width: 600px; 
+            margin: 0 auto; 
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            border: 1px solid #e5e7eb;
+            font-family: Arial, sans-serif; /* Email standard */
+            color: #333333;
+        }
+        
+        .ProseMirror p.is-editor-empty:first-child::before {
+            color: #adb5bd;
+            content: attr(data-placeholder);
+            float: left;
+            height: 0;
+            pointer-events: none;
+        }
+
+        /* Editor-only Styles (Simulating the inline styles we will generate) */
+        .ProseMirror h1 { font-size: 28px; font-weight: bold; margin-bottom: 20px; color: #111827; line-height: 1.2; }
+        .ProseMirror h2 { font-size: 22px; font-weight: bold; margin-top: 20px; margin-bottom: 15px; color: #374151; line-height: 1.3; }
+        .ProseMirror h3 { font-size: 18px; font-weight: bold; margin-top: 15px; margin-bottom: 10px; color: #4b5563; }
+        .ProseMirror p { margin-bottom: 16px; line-height: 1.6; font-size: 16px; color: #4b5563; }
+        .ProseMirror a { color: #2563eb; text-decoration: underline; }
+        .ProseMirror img { display: block; max-width: 100%; height: auto; margin: 20px 0; border-radius: 4px; }
+        
+        /* Note: Styles applied directly to elements (like width/height on images) will be visible in editor */
+
+        .ProseMirror a.email-btn {
+            background-color: #3b82f6;
+            color: white;
+            padding: 12px 24px;
+            text-decoration: none;
+            border-radius: 6px;
+            display: inline-block;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen text-gray-800 font-sans">
+    <div id="root" class="h-full"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { useEditor, EditorContent } from '@tiptap/react';
+        import StarterKit from '@tiptap/starter-kit';
+        import Image from '@tiptap/extension-image';
+        import Link from '@tiptap/extension-link';
+        import TextAlign from '@tiptap/extension-text-align';
+        import { mergeAttributes } from '@tiptap/core';
+
+        // --- HELPER UTILS ---
+        const addUnit = (val) => {
+            if (!val) return '';
+            return /^\d+$/.test(val) ? `${val}px` : val;
+        };
+
+        // --- CUSTOM EXTENSIONS ---
+        // We extend the Image extension to strictly allow the 'style' attribute. 
+        // By default Tiptap cleans attributes it doesn't know about.
+        const CustomImage = Image.extend({
+            addAttributes() {
+                return {
+                    ...this.parent?.(),
+                    style: {
+                        default: null,
+                        parseHTML: element => element.getAttribute('style'),
+                        renderHTML: attributes => {
+                            if (!attributes.style) return {};
+                            return { style: attributes.style };
+                        },
+                    },
+                };
+            },
+        });
+
+        // --- EMAIL GENERATOR ENGINE ---
+        const generateEmailHTML = (editorHTML) => {
+            const wrapper = document.createElement('div');
+            wrapper.innerHTML = editorHTML;
+
+            // 1. Process Headings
+            wrapper.querySelectorAll('h1').forEach(el => {
+                el.style.cssText = "font-family: Arial, sans-serif; font-size: 28px; font-weight: 800; color: #111827; margin: 0 0 20px 0; line-height: 1.2;";
+            });
+            wrapper.querySelectorAll('h2').forEach(el => {
+                el.style.cssText = "font-family: Arial, sans-serif; font-size: 22px; font-weight: 700; color: #374151; margin: 24px 0 16px 0; line-height: 1.3;";
+            });
+            wrapper.querySelectorAll('h3').forEach(el => {
+                el.style.cssText = "font-family: Arial, sans-serif; font-size: 18px; font-weight: 700; color: #4b5563; margin: 20px 0 12px 0;";
+            });
+
+            // 2. Process Paragraphs
+            wrapper.querySelectorAll('p').forEach(el => {
+                if(el.innerHTML.trim() === '') return;
+                if(el.querySelector('table')) {
+                    el.style.margin = "0";
+                } else {
+                    el.style.cssText = "font-family: Arial, sans-serif; font-size: 16px; color: #4b5563; margin: 0 0 16px 0; line-height: 1.6;";
+                }
+            });
+
+            // 3. Process Standard Links
+            wrapper.querySelectorAll('a:not(.email-btn)').forEach(el => {
+                el.style.cssText = "color: #2563eb; text-decoration: underline; font-weight: 500;";
+            });
+
+            // 4. Process Images
+            wrapper.querySelectorAll('img').forEach(el => {
+                // We PRESERVE the style attribute set by the user/CustomImage extension
+                const existingStyle = el.getAttribute('style') || '';
+                // Append essential email styles if they aren't already there.
+                // Note: display:block and margin:auto are key for centering.
+                // We use += to ensure we don't overwrite the width/height set in existingStyle
+                el.style.cssText = `${existingStyle}; display: block; border-radius: 4px; margin: 20px auto;`;
+            });
+
+            // 5. BULLETPROOF BUTTON TRANSFORM
+            wrapper.querySelectorAll('a.email-btn').forEach(el => {
+                const url = el.getAttribute('href');
+                const text = el.innerText;
+                const table = document.createElement('table');
+                table.setAttribute('role', 'presentation');
+                table.setAttribute('border', '0');
+                table.setAttribute('cellpadding', '0');
+                table.setAttribute('cellspacing', '0');
+                table.style.margin = '20px 0';
+                
+                table.innerHTML = `
+                    <tr>
+                        <td align="center" bgcolor="#3b82f6" style="border-radius: 6px;">
+                             <!--[if mso]>
+                                <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:50px;v-text-anchor:middle;width:200px;" arcsize="12%" stroke="f" fillcolor="#3b82f6">
+                                <w:anchorlock/>
+                                <center>
+                            <![endif]-->
+                            <a href="${url}" target="_blank" style="padding: 12px 24px; font-family: Arial, sans-serif; font-size: 16px; font-weight: bold; color: #ffffff; text-decoration: none; display: inline-block; border: 1px solid #3b82f6; border-radius: 6px;">
+                                ${text}
+                            </a>
+                            <!--[if mso]>
+                                </center>
+                                </v:roundrect>
+                            <![endif]-->
+                        </td>
+                    </tr>
+                `;
+                el.replaceWith(table);
+            });
+
+            // 6. Wrap in Email Boilerplate
+            return `
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin: 0; padding: 0; background-color: #f3f4f6; font-family: Arial, sans-serif;">
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="background-color: #f3f4f6;">
+        <tr>
+            <td align="center" style="padding: 40px 10px;">
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="600" style="background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
+                    <tr>
+                        <td style="padding: 40px; text-align: left; font-family: Arial, sans-serif; color: #333333;">
+                            ${wrapper.innerHTML}
+                        </td>
+                    </tr>
+                    <tr>
+                         <td style="padding: 20px; text-align: center; font-size: 12px; color: #9ca3af; background-color: #f9fafb;">
+                            <p style="margin: 0;">Sent with Tiptap Email Builder</p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>`;
+        };
+
+        // --- UI Components ---
+        const Modal = ({ title, isOpen, onClose, children, onConfirm, confirmText = "Insert" }) => {
+            if (!isOpen) return null;
+            return (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 backdrop-blur-sm">
+                    <div className="bg-white rounded-lg shadow-2xl w-full max-w-md p-6">
+                        <div className="flex justify-between items-center mb-4 border-b pb-2">
+                            <h3 className="text-xl font-bold text-gray-800">{title}</h3>
+                            <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
+                        </div>
+                        <div className="mb-6 space-y-4">
+                            {children}
+                        </div>
+                        <div className="flex justify-end space-x-3 pt-2 border-t">
+                            <button onClick={onClose} className="px-4 py-2 rounded text-gray-600 hover:bg-gray-100 font-medium">Cancel</button>
+                            <button onClick={onConfirm} className="px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700 font-medium shadow-sm">{confirmText}</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const MenuBar = ({ editor, onOpenImageModal, onOpenButtonModal, onLinkModal }) => {
+            if (!editor) return null;
+
+            const btnClass = "px-3 py-1.5 rounded text-sm font-medium transition border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 hover:border-gray-300";
+            const activeClass = "bg-blue-100 text-blue-800 border-blue-300";
+
+            return (
+                <div className="bg-white border-b border-gray-200 p-3 flex flex-wrap gap-2 sticky top-0 z-10 shadow-sm justify-center items-center">
+                    <button onClick={() => editor.chain().focus().toggleBold().run()} className={`${btnClass} ${editor.isActive('bold') ? activeClass : ''}`}><b>B</b></button>
+                    <button onClick={() => editor.chain().focus().toggleItalic().run()} className={`${btnClass} ${editor.isActive('italic') ? activeClass : ''}`}><em>I</em></button>
+                    
+                    <div className="w-px h-6 bg-gray-300 mx-1"></div>
+
+                    <button onClick={() => editor.chain().focus().setParagraph().run()} className={`${btnClass} ${editor.isActive('paragraph') ? activeClass : ''}`}>P</button>
+                    <button onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} className={`${btnClass} ${editor.isActive('heading', { level: 1 }) ? activeClass : ''}`}>H1</button>
+                    <button onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={`${btnClass} ${editor.isActive('heading', { level: 2 }) ? activeClass : ''}`}>H2</button>
+                    <button onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} className={`${btnClass} ${editor.isActive('heading', { level: 3 }) ? activeClass : ''}`}>H3</button>
+
+                    <div className="w-px h-6 bg-gray-300 mx-1"></div>
+
+                    <button onClick={() => editor.chain().focus().setTextAlign('left').run()} className={`${btnClass} ${editor.isActive({ textAlign: 'left' }) ? activeClass : ''}`}>Left</button>
+                    <button onClick={() => editor.chain().focus().setTextAlign('center').run()} className={`${btnClass} ${editor.isActive({ textAlign: 'center' }) ? activeClass : ''}`}>Center</button>
+
+                    <div className="w-px h-6 bg-gray-300 mx-1"></div>
+                    
+                    <button onClick={onLinkModal} className={`${btnClass} text-blue-600 hover:text-blue-800`}>🔗 Link</button>
+                    <button onClick={onOpenImageModal} className={`${btnClass} text-emerald-600 hover:text-emerald-800`}>📷 Image</button>
+                    <button onClick={onOpenButtonModal} className={`${btnClass} text-indigo-600 hover:text-indigo-800`}>🔘 Button</button>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [view, setView] = useState('list');
+            const [templates, setTemplates] = useState([]);
+            const [currentTemplateId, setCurrentTemplateId] = useState(null);
+            const [templateName, setTemplateName] = useState('');
+            const [sendData, setSendData] = useState({ email: '', subject: '' });
+            const [generatedPreviewHtml, setGeneratedPreviewHtml] = useState('');
+            
+            const [modals, setModals] = useState({ img: false, btn: false, link: false });
+            const [inputs, setInputs] = useState({ 
+                imgUrl: '', imgWidth: '', imgHeight: '',
+                btnUrl: '', btnText: 'Click Me',
+                linkUrl: ''
+            });
+
+            // Tiptap Setup
+            const editor = useEditor({
+                extensions: [
+                    StarterKit.configure({
+                        heading: { levels: [1, 2, 3] },
+                    }),
+                    // Use our CustomImage to preserve the style attribute
+                    CustomImage.configure({
+                        inline: false, 
+                        allowBase64: true,
+                    }),
+                    TextAlign.configure({ types: ['heading', 'paragraph', 'image'] }),
+                    Link.configure({
+                        openOnClick: false,
+                        HTMLAttributes: { class: 'email-link' },
+                    }),
+                ],
+                content: '<p>Start creating your email...</p>',
+                editorProps: { attributes: { class: 'focus:outline-none' } },
+            });
+
+            useEffect(() => { fetchTemplates(); }, []);
+
+            const fetchTemplates = async () => {
+                try {
+                    const res = await fetch('/api/templates');
+                    const data = await res.json();
+                    setTemplates(Array.isArray(data) ? data : []);
+                } catch (e) { console.error("Error", e); }
+            };
+
+            const toggleModal = (key, val) => setModals(prev => ({ ...prev, [key]: val }));
+            const updateInput = (key, val) => setInputs(prev => ({ ...prev, [key]: val }));
+
+            const insertImage = () => {
+                if (inputs.imgUrl && editor) {
+                    const w = addUnit(inputs.imgWidth);
+                    const h = addUnit(inputs.imgHeight);
+
+                    const finalW = w || 'auto';
+                    const finalH = h || 'auto';
+                    
+                    // If no width/height provided, default to 100% width for safety
+                    const widthStyle = (!w && !h) ? '100%' : finalW;
+
+                    // Construct the style string. This string will now be preserved by CustomImage.
+                    const style = `width: ${widthStyle}; height: ${finalH}; max-width: 100%; object-fit: contain;`;
+                    
+                    editor.chain().focus().insertContent(`<img src="${inputs.imgUrl}" style="${style}" />`).run();
+                    
+                    toggleModal('img', false);
+                    setInputs(p => ({...p, imgUrl: '', imgWidth: '', imgHeight: ''}));
+                }
+            };
+
+            const insertButton = () => {
+                if (inputs.btnUrl && inputs.btnText && editor) {
+                    // Note: This style is for the Editor view. The 'generateEmailHTML' function handles the table transformation.
+                    const style = "background-color: #3b82f6; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block; font-weight: bold; font-family: Arial, sans-serif; margin: 10px 0;";
+                    const html = `<a href="${inputs.btnUrl}" target="_blank" class="email-btn" style="${style}">${inputs.btnText}</a><p></p>`;
+                    editor.chain().focus().insertContent(html).run();
+                    toggleModal('btn', false);
+                    setInputs(p => ({...p, btnUrl: '', btnText: 'Click Me'}));
+                }
+            };
+
+            const insertLink = () => {
+                if (inputs.linkUrl && editor) {
+                    if (editor.state.selection.empty) {
+                        editor.chain().focus().insertContent(`<a href="${inputs.linkUrl}">${inputs.linkUrl}</a>`).run();
+                    } else {
+                        editor.chain().focus().setLink({ href: inputs.linkUrl }).run();
+                    }
+                    toggleModal('link', false);
+                    setInputs(p => ({...p, linkUrl: ''}));
+                }
+            }
+
+            const handleSave = async () => {
+                if (!editor) return;
+                const json = editor.getJSON();
+                const rawHtml = editor.getHTML();
+                const processedHtml = generateEmailHTML(rawHtml);
+                
+                const payload = {
+                    name: templateName || 'Untitled Template',
+                    content_json: json,
+                    content_html: processedHtml
+                };
+
+                let url = '/api/templates';
+                let method = currentTemplateId ? 'PUT' : 'POST';
+                if (currentTemplateId) url += `/${currentTemplateId}`;
+
+                try {
+                    await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                    alert('Template Saved!');
+                    fetchTemplates();
+                    setView('list');
+                } catch (e) { alert('Error saving'); }
+            };
+
+            const handleEdit = (t) => {
+                setTemplateName(t.name);
+                setCurrentTemplateId(t.id);
+                if (editor) editor.commands.setContent(JSON.parse(t.content_json));
+                setView('edit');
+            };
+
+            const openSend = (t) => {
+                setCurrentTemplateId(t.id);
+                setTemplateName(t.name);
+                setGeneratedPreviewHtml(t.content_html); 
+                setView('send');
+            };
+
+            const handleDelete = async (id) => { if(confirm('Delete?')) { await fetch(`/api/templates/${id}`, { method: 'DELETE' }); fetchTemplates(); } };
+            const openNew = () => { setTemplateName('New Template'); setCurrentTemplateId(null); if(editor) editor.commands.setContent('<p>Hello...</p>'); setView('edit'); };
+            const handleSendEmail = async (e) => {
+                e.preventDefault();
+                const res = await fetch('/api/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: sendData.email, subject: sendData.subject, html: generatedPreviewHtml }) });
+                if(res.ok) { alert('Email Sent!'); setView('list'); } else alert('Failed');
+            }
+
+            // --- VIEWS ---
+            if (view === 'list') return (
+                // SCROLL FIX: Removed h-full overflow-y-auto here, relying on body scroll.
+                // Just a standard container now.
+                <div className="max-w-5xl mx-auto p-8 font-sans">
+                    <div className="flex justify-between items-center mb-8">
+                        <h1 className="text-3xl font-extrabold text-gray-800">Email Templates</h1>
+                        <button onClick={openNew} className="bg-blue-600 text-white px-5 py-2.5 rounded-lg font-medium hover:bg-blue-700">+ Create New</button>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {templates.map(t => (
+                            <div key={t.id} className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm flex flex-col justify-between h-48">
+                                <div><h3 className="font-bold text-lg text-gray-800 truncate">{t.name}</h3><p className="text-xs text-gray-400">ID: {t.id}</p></div>
+                                <div className="flex justify-end gap-2 border-t pt-4">
+                                    <button onClick={() => openSend(t)} className="text-sm font-medium text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded">Preview</button>
+                                    <button onClick={() => handleEdit(t)} className="text-sm font-medium text-blue-600 bg-blue-50 px-3 py-1.5 rounded">Edit</button>
+                                    <button onClick={() => handleDelete(t.id)} className="text-sm font-medium text-red-600 bg-red-50 px-3 py-1.5 rounded">Delete</button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+
+            if (view === 'edit') return (
+                // SCROLL FIX: Edit view becomes a fixed "app" overlay so toolbar stays sticky.
+                <div className="fixed inset-0 flex flex-col bg-gray-100 z-50">
+                    <header className="bg-white border-b px-6 py-3 flex justify-between items-center shadow-sm z-20 shrink-0">
+                        <div className="flex items-center gap-4">
+                            <button onClick={() => setView('list')} className="text-gray-500 hover:text-gray-800 font-medium">&larr; Back</button>
+                            <input type="text" value={templateName} onChange={(e) => setTemplateName(e.target.value)} className="text-xl font-bold border-b-2 border-transparent focus:border-blue-500 outline-none bg-transparent" placeholder="Untitled" />
+                        </div>
+                        <button onClick={handleSave} className="bg-blue-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-700">Save Template</button>
+                    </header>
+                    <div className="flex-1 overflow-y-auto p-8 flex flex-col items-center">
+                        <div className="w-full max-w-4xl bg-white rounded-lg shadow-lg overflow-hidden border border-gray-200 flex flex-col shrink-0">
+                            <MenuBar editor={editor} onOpenImageModal={() => toggleModal('img', true)} onOpenButtonModal={() => toggleModal('btn', true)} onLinkModal={() => toggleModal('link', true)} />
+                            <div className="bg-gray-100 p-8 flex-1"><EditorContent editor={editor} /></div>
+                        </div>
+                    </div>
+                    {/* Modals remain the same... */}
+                    <Modal title="Insert Image" isOpen={modals.img} onClose={() => toggleModal('img', false)} onConfirm={insertImage}>
+                        <div className="space-y-3">
+                            <div><label className="block text-sm font-semibold mb-1">URL</label><input className="w-full p-2 border rounded" value={inputs.imgUrl} onChange={e => updateInput('imgUrl', e.target.value)} placeholder="https://..." /></div>
+                            <div className="flex gap-2">
+                                <div className="w-1/2"><label className="block text-sm font-semibold mb-1">Width</label><input className="w-full p-2 border rounded" value={inputs.imgWidth} onChange={e => updateInput('imgWidth', e.target.value)} placeholder="auto" /></div>
+                                <div className="w-1/2"><label className="block text-sm font-semibold mb-1">Height</label><input className="w-full p-2 border rounded" value={inputs.imgHeight} onChange={e => updateInput('imgHeight', e.target.value)} placeholder="auto" /></div>
+                            </div>
+                        </div>
+                    </Modal>
+
+                     <Modal title="Insert Button" isOpen={modals.btn} onClose={() => toggleModal('btn', false)} onConfirm={insertButton}>
+                        <div className="space-y-3">
+                            <div><label className="block text-sm font-semibold mb-1">URL</label><input className="w-full p-2 border rounded" value={inputs.btnUrl} onChange={e => updateInput('btnUrl', e.target.value)} placeholder="https://..." /></div>
+                            <div><label className="block text-sm font-semibold mb-1">Label</label><input className="w-full p-2 border rounded" value={inputs.btnText} onChange={e => updateInput('btnText', e.target.value)} /></div>
+                        </div>
+                    </Modal>
+
+                    <Modal title="Insert Link" isOpen={modals.link} onClose={() => toggleModal('link', false)} onConfirm={insertLink}>
+                        <div className="space-y-3">
+                             <div><label className="block text-sm font-semibold mb-1">URL</label><input className="w-full p-2 border rounded" value={inputs.linkUrl} onChange={e => updateInput('linkUrl', e.target.value)} placeholder="https://..." /></div>
+                        </div>
+                    </Modal>
+                </div>
+            );
+
+            if (view === 'send') return (
+                // SCROLL FIX: Removed specific overflow styles, letting the page scroll naturally
+                <div className="max-w-6xl mx-auto p-8 flex gap-8 min-h-screen">
+                    <div className="w-1/3 flex flex-col">
+                        <button onClick={() => setView('list')} className="mb-6 text-gray-500 font-medium">&larr; Back to List</button>
+                        <div className="bg-white p-6 rounded-xl shadow-lg border border-gray-100">
+                            <h2 className="text-2xl font-bold mb-6 border-b pb-4">Send Test</h2>
+                            <form onSubmit={handleSendEmail} className="space-y-4">
+                                <div><label className="block text-sm font-bold mb-1">To</label><input required type="email" className="w-full border p-2 rounded" value={sendData.email} onChange={e => setSendData({...sendData, email: e.target.value})} /></div>
+                                <div><label className="block text-sm font-bold mb-1">Subject</label><input required type="text" className="w-full border p-2 rounded" value={sendData.subject} onChange={e => setSendData({...sendData, subject: e.target.value})} /></div>
+                                <button type="submit" className="w-full bg-green-600 text-white py-3 rounded-lg font-bold hover:bg-green-700">Send 🚀</button>
+                            </form>
+                        </div>
+                    </div>
+                    <div className="w-2/3 flex flex-col">
+                        <h3 className="font-bold text-xl text-gray-700 mb-2">Preview (Actual Email HTML)</h3>
+                        <div className="bg-gray-200 border-4 border-gray-300 rounded-xl p-8 h-full overflow-auto flex justify-center">
+                            <div className="bg-white shadow-2xl w-[600px] min-h-[500px] h-max">
+                                <div dangerouslySetInnerHTML={{ __html: generatedPreviewHtml }} />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+            return null;
+        };
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>

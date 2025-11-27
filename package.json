@@ -1,0 +1,18 @@
+{
+    "name": "tiptap-email-builder",
+    "version": "1.0.0",
+    "description": "Email template builder with Tiptap, Express, and SQLite",
+    "main": "server.js",
+    "scripts": {
+      "start": "node server.js"
+    },
+    "dependencies": {
+      "better-sqlite3": "^11.5.0",
+      "cors": "^2.8.5",
+      "drizzle-orm": "^0.36.0",
+      "express": "^4.21.1",
+      "body-parser": "^1.20.3",
+      "dotenv": "^16.4.5",
+      "nodemailer": "^6.9.13"
+    }
+  }
